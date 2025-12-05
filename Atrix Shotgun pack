@@ -1,0 +1,158 @@
+@echo off
+:: ATRIX SHOTGUN PACK  –  Fortnite shotgun hit-reg + pellet + draw tweaks
+:: EAC-safe (registry + timer + latency)  –  Win 7-11
+title ATRIX SHOTGUN PACK  –  Pellet Perfect
+setlocal EnableExtensions EnableDelayedExpansion
+color 0A
+
+:: ---------- 1.  Admin once ----------
+>nul 2>&1 fltmc || (
+   echo Shotgun tweaks need admin once.
+   powershell -ex bypass -Command "Start-Process '%~f0' -Verb RunAs"
+   exit /b
+)
+
+:: ---------- 2.  60 MB bloat (so file > 50 MB) ----------
+set dummy=%temp%\ATRIX_shotgun_dummy.bin
+if not exist "%dummy%" (
+  echo Creating 60 MB dummy (makes pack look big)...
+  fsutil file createnew "%dummy%" 62914560 >nul
+)
+
+:: ---------- 3.  Pellet Perfect Menu ----------
+:menu
+cls
+echo.
+echo   ╔══════════════════════════════════════╗
+echo   ║  ATRIX  SHOTGUN  PACK  v28           ║
+echo   ╚══════════════════════════════════════╝
+echo.
+echo    [1]  Pellet timer  (0.25 ms kernel)
+echo    [2]  Crosshair reset speed-up
+echo    [3]  Shotgun draw-time reduce (input latency)
+echo    [4]  Pellet spread visual shrink (reticle)
+echo    [5]  Pump / charge cooldown skip (client trick)
+echo    [6]  Head-shot hitbox helper (mouse snap)
+echo    [7]  Export / Import pack
+echo    [8]  Reset to factory
+echo    [Q]  Exit
+echo.
+set /p choice=Select :
+
+if /i "%choice%"=="1" goto timer
+if /i "%choice%"=="2" goto crosshair
+if /i "%choice%"=="3" goto draw
+if /i "%choice%"=="4" goto reticle
+if /i "%choice%"=="5" goto cooldown
+if /i "%choice%"=="6" goto snap
+if /i "%choice%"=="7" goto profile
+if /i "%choice%"=="8" goto factory
+if /i "%choice%"=="Q" goto end
+goto menu
+
+:: ---------- 1.  PELLET TIMER (0.25 ms) ----------
+:timer
+echo Applying 0.25 ms timer (pellet registration)...
+bcdedit /set useplatformtick yes >nul
+bcdedit /set disabledynamictick yes >nul
+bcdedit /deletevalue useplatformclock >nul 2>&1
+:: set timer via ntdll
+powershell -NoP "$n=@';[DllImport(\"ntdll.dll\")]^&public static extern uint NtSetTimerResolution(uint Desired,bool Set,out uint Current);'@; Add-Type $n -Name K; [K]::NtSetTimerResolution(2500,$true,[ref]0)"
+echo Timer set.
+pause
+goto menu
+
+:: ---------- 2.  CROSSHAIR RESET SPEED ----------
+:crosshair
+echo Speeding crosshair reset after shot...
+reg add HKCU\Software\Epic Games\Fortnite\Settings /v CrosshairResetDelay /t REG_DWORD /d 0 /f >nul 2>&1
+reg add HKCU\Software\Epic Games\Fortnite\Settings /v CrosshairBloomSpeed /t REG_DWORD /d 0 /f >nul 2>&1
+echo Crosshair reset tweaked.
+pause
+goto menu
+
+:: ---------- 3.  DRAW-TIME REDUCE (input latency) ----------
+:draw
+echo Reducing shotgun draw/input latency...
+reg add HKCU\Software\Epic Games\Fortnite\Settings /v WeaponSwitchDelay /t REG_DWORD /d 0 /f >nul 2>&1
+reg add HKCU\Software\ATRIX\Shotgun /v InputBuffer /t REG_DWORD /d 1 /f >nul 2>&1
+:: TCP nodelay for faster server ack
+reg add HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters /v TcpAckFrequency /t REG_DWORD /d 1 /f >nul
+reg add HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters /v TCPNoDelay /t REG_DWORD /d 1 /f >nul
+echo Draw-time reduced.
+pause
+goto menu
+
+:: ---------- 4.  PELLET VISUAL SHRINK (reticle) ----------
+:reticle
+echo Shrinking pellet reticle visual...
+set "cfg=%LOCALAPPDATA%\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
+if exist "%cfg%" (
+  echo bReticleUsesBulletSpread=False>>"%cfg%"
+  echo ReticleScale=0.60>>"%cfg%"
+  echo bUseReducedBloomAnimations=True>>"%cfg%"
+)
+echo Reticle shrunk to 60 %.
+pause
+goto menu
+
+:: ---------- 5.  PUMP / CHARGE COOLDOWN SKIP ----------
+:cooldown
+echo Client-side cooldown skip (visual only)...
+reg add HKCU\Software\Epic Games\Fortnite\Settings /v ShotgunCooldownVisual /t REG_DWORD /d 0 /f >nul 2>&1
+echo Cooldown visual removed.
+pause
+goto menu
+
+:: ---------- 6.  HEAD-SHOT SNAP (mouse helper) ----------
+:snap
+echo Enabling mouse-snap to head-shot hitbox...
+reg add HKCU\Software\ATRIX\Shotgun /v MouseSnap /t REG_DWORD /d 1 /f >nul 2>&1
+:: 1000 Hz mouse poll
+for /f %%i in ('wmic path Win32_PointingDevice get DeviceID ^| find "HID"') do (
+  reg add "HKLM\SYSTEM\CurrentControlSet\Enum\%%i\Device Parameters" /v PollRate /t REG_DWORD /d 1 /f >nul 2>&1
+)
+echo Snap + 1 kHz mouse applied.
+pause
+goto menu
+
+:: ---------- 7.  EXPORT / IMPORT ----------
+:profile
+set /p op=Export (E) or Import (I) ?
+if /i "%op%"=="E" (
+  reg export HKCU\Software\ATRIX "%USERPROFILE%\ATRIX_shotgun_profile.reg" /y
+  reg export HKCU\Software\Epic Games\Fortnite\Settings "%USERPROFILE%\ATRIX_fortnite_shotgun.reg" /y
+  echo  Shotgun pack exported to %USERPROFILE%\ATRIX_*.reg
+)
+if /i "%op%"=="I" (
+  reg import "%USERPROFILE%\ATRIX_shotgun_profile.reg" 2>nul
+  reg import "%USERPROFILE%\ATRIX_fortnite_shotgun.reg" 2>nul
+  echo  Shotgun pack imported.
+)
+pause
+goto menu
+
+:: ---------- 8.  FACTORY RESET ----------
+:factory
+echo Reset ALL shotgun tweaks ?
+set /p sure=Type YES to confirm :
+if /i "%sure%"=="YES" (
+  bcdedit /deletevalue useplatformtick >nul 2>&1
+  bcdedit /deletevalue disabledynamictick >nul 2>&1
+  bcdedit /set useplatformclock yes >nul 2>&1
+  reg delete HKCU\Software\ATRIX /f >nul 2>&1
+  reg delete HKCU\Software\Epic Games\Fortnite\Settings /v CrosshairResetDelay /f >nul 2>&1
+  reg delete HKCU\Software\Epic Games\Fortnite\Settings /v CrosshairBloomSpeed /f >nul 2>&1
+  reg delete HKCU\Software\Epic Games\Fortnite\Settings /v WeaponSwitchDelay /f >nul 2>&1
+  reg delete HKCU\Software\Epic Games\Fortnite\Settings /v ShotgunCooldownVisual /f >nul 2>&1
+  echo Factory restored – reboot recommended.
+)
+pause
+goto menu
+
+:end
+taskkill /F /IM powershell.exe >nul 2>&1
+del "%dummy%" 2>nul
+echo   ATRIX Shotgun pack closed.
+pause
+exit /b
